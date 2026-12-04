@@ -1,1 +1,98 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ECHOWILD VR test</title><script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script><script>AFRAME.registerComponent('tag-test',{init(){let score=0;const el=this.el;el.addEventListener('click',()=>{score++;document.querySelector('#score').setAttribute('value','Tags: '+score);el.setAttribute('position',`${(Math.random()-.5)*1.8} ${1.1+Math.random()*.7} ${-2-Math.random()}`);});}});</script></head><body><a-scene background="color: #12251c" xr-mode-ui="enabled: true"><a-entity light="type: ambient; intensity: 1.2"></a-entity><a-plane rotation="-90 0 0" width="40" height="40" color="#294436"></a-plane><a-entity position="0 0 0"><a-camera position="0 1.6 0" wasd-controls="enabled: false"><a-cursor raycaster="objects: .target" fuse="false"></a-cursor></a-camera><a-entity laser-controls="hand: left" raycaster="objects: .target"></a-entity><a-entity laser-controls="hand: right" raycaster="objects: .target"></a-entity></a-entity><a-text value="ECHOWILD | VR TEST" position="0 2.4 -3" align="center" width="5"></a-text><a-text id="score" value="Tags: 0" position="0 2.1 -3" align="center" width="4"></a-text><a-sphere class="target" tag-test position="0 1.4 -2.5" radius="0.27" color="#b5ef83"></a-sphere><a-text value="Point at the glowing creature and press trigger. Stay seated." position="0 .7 -3" align="center" width="4"></a-text></a-scene></body></html>
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ECHOWILD 0.2</title><script src="https://aframe.io/releases/1.7.0/aframe.min.js"></script><style>body{margin:0;background:#111;color:white;font:16px system-ui}#menu{position:fixed;z-index:5;top:12px;left:12px;background:#12231de8;padding:12px;border-radius:12px;max-width:80vw}button{padding:10px;margin:4px;background:#b5ef83;color:#132018;border:0;border-radius:7px;font-weight:bold}</style></head><body><div id="menu"><b>ECHOWILD · ALPHA 0.2</b><div id="status">Choose a role before entering VR.</div><button onclick="start(false)">Survivor</button><button onclick="start(true)">Monster</button><small style="display:block">Offline practice · 19 simulated players<br>Push the floor or trees with your hands in VR. WASD on desktop. Trigger to interact.</small></div>
+<a-scene background="color:#14221e" fog="type:linear;color:#14221e;near:5;far:29" xr-mode-ui="enabled:true"><a-entity light="type:ambient;intensity:0.7;color:#a5c6ba"></a-entity><a-entity light="type:directional;intensity:1; color:#c6e2db" position="-3 9 2"></a-entity><a-plane rotation="-90 0 0" width="52" height="52" color="#283e32"></a-plane><a-entity id="world"></a-entity><a-entity id="rig"><a-camera id="cam" position="0 1.6 0" wasd-controls="enabled:false"><a-text id="hud" position="0 .65 -2" align="center" width="3.6" color="#ffffff" value="CHOOSE ROLE"></a-text><a-text id="hint" position="0 -.65 -2" align="center" width="3.3" color="#b5ef83" value="Push off the ground"></a-text></a-camera><a-entity id="left" tracked-controls="hand:left"></a-entity><a-entity id="right" tracked-controls="hand:right"></a-entity></a-entity></a-scene>
+<script>
+const scene=document.querySelector('a-scene'),world=document.querySelector('#world'),rig=document.querySelector('#rig'),cam=document.querySelector('#cam');let actors=[],monster,charge,cage,active=false,asMonster=false,held=false,begin=0,last=0,axis={x:0,y:0},keys={},player={x:0,z:8};const rand=(a,b)=>a+Math.random()*(b-a),clamp=v=>Math.max(-23,Math.min(23,v));
+function el(tag,attrs,parent=world){let e=document.createElement('a-'+tag);for(let k in attrs)e.setAttribute(k,attrs[k]);parent.appendChild(e);return e}function pos(e,x,y,z){e.object3D.position.set(x,y,z)}function box(p,x,y,z,w,h,d,c){return el('box',{position:`${x} ${y} ${z}`,width:w,height:h,depth:d,color:c},p)}
+function avatar(m){let e=el('entity',{});box(e,0,1,0,m?.8:.48,m?1.2:.62,.38,m?'#252b32':'#57988c');box(e,0,m?1.85:1.48,0,.49,.46,.43,m?'#32343c':'#b8c9aa');for(let s of [-1,1]){box(e,s*(m?.55:.36),m?.95:1,0,.22,m?1.4:.65,.24,m?'#252b32':'#57988c');box(e,s*.16,.28,0,.22,.55,.25,'#323d42');if(m){el('cone',{position:`${s*.17} 2.23 0`,'radius-bottom':.13,'radius-top':0,height:.45,color:'#666b73'},e);box(e,s*.12,1.9,-.224,.11,.055,.02,'#ff334d').setAttribute('material','shader:flat;color:#ff334d')}}return e}
+for(let i=0;i<36;i++){let x=rand(-23,23),z=rand(-23,23);if(Math.abs(x)<4&&Math.abs(z)<5)continue;el('cylinder',{position:`${x} 2 ${z}`,height:4,radius:.25,color:'#493e32'});el('cone',{position:`${x} 4 ${z}`,height:4,'radius-bottom':1.65,'radius-top':0,color:'#294e3b'})}
+cage=el('entity',{position:'0 0 0'});for(let i=-2;i<=2;i++){for(let s of [-1,1]){box(cage,i*.65,1.5,s*1.4,.09,3,.09,'#788580');box(cage,s*1.4,1.5,i*.65,.09,3,.09,'#788580')}}box(cage,0,3,0,3,.12,3,'#67736d');cage.setAttribute('visible',false);
+charge=el('octahedron',{radius:.32,color:'#62ffbd',material:'shader:flat;color:#62ffbd',visible:false});
+
+const trunks = [...world.querySelectorAll('a-cylinder')].map(tree => AFRAME.utils.coordinates.parse(tree.getAttributeNode('position').value));
+const coat = '#384942', hide = '#627166';
+function oval(parent, scale, color, position='0 0 0') {
+  return el('sphere',{radius:1,scale,color,position,'segments-width':12,'segments-height':8},parent);
+}
+const chest = oval(rig,'.29 .33 .18',coat);
+const hands = ['left','right'].map((side,i)=>{
+  const sign=i?1:-1, palm=el('entity',{},rig);
+  oval(palm,'.105 .078 .13',hide);
+  for(let j=0;j<3;j++) oval(palm,'.028 .035 .08',hide,[(j-1)*.052,-.018,-.104].join(' '));
+  oval(palm,'.048 .04 .07',hide,[-sign*.095,0,-.025].join(' '));
+  const arm=oval(rig,'.085 .2 .085',coat);
+  return {side,sign,palm,arm,previous:null};
+});
+const velocity = new THREE.Vector3(), up = new THREE.Vector3(0,1,0);
+function hideBody(){
+  chest.object3D.visible=false;
+  for(const hand of hands){hand.palm.object3D.visible=hand.arm.object3D.visible=false;hand.previous=null}
+  velocity.set(0,0,0);
+}
+hideBody();
+scene.addEventListener('exit-vr',()=>{hideBody();axis={x:0,y:0};rig.object3D.position.y=0});
+function contact(p){
+  if(p.y<=.105) return true;
+  if(p.y<4 && trunks.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<.35)) return true;
+  return Math.abs(p.x)>=23 || Math.abs(p.z)>=23;
+}
+function updateBody(dt,canMove){
+  const xr=scene.renderer?.xr, frame=scene.frame || xr?.getFrame?.(), space=xr?.getReferenceSpace();
+  if(!xr?.isPresenting || !frame || !space) return;
+  const viewer=frame.getViewerPose(space);
+  if(!viewer) {hideBody();return}
+  const head=new THREE.Vector3().copy(viewer.transform.position);
+  const rotation=new THREE.Quaternion().copy(viewer.transform.orientation);
+  const yaw=new THREE.Euler().setFromQuaternion(rotation,'YXZ').y;
+  const offset=(x,y,z)=>new THREE.Vector3(x,y,z).applyAxisAngle(up,yaw).add(head);
+  chest.object3D.visible=true;
+  chest.object3D.position.copy(offset(0,-.48,.1));chest.object3D.rotation.y=yaw;
+  const push=new THREE.Vector3();let planted=0;
+  for(const h of hands){
+    const src=Array.from(xr.getSession().inputSources).find(input=>input.handedness===h.side);
+    if(h.side==='left'){
+      const axes=src?.gamepad?.axes;
+      axis={x:axes?.[2]||0,y:axes?.[3]||0};
+    }
+    const source=src?.gripSpace || src?.targetRaySpace;
+    const pose=source && frame.getPose(source,space);
+    h.arm.object3D.visible=h.palm.object3D.visible=!!pose;
+    if(!pose){h.previous=null;continue}
+    const shoulder=offset(h.sign*.22,-.24,.04);
+    const tip=new THREE.Vector3().copy(pose.transform.position).sub(shoulder).multiplyScalar(1.45).add(shoulder);
+    const worldTip=tip.clone().add(rig.object3D.position);
+    if(h.previous && contact(worldTip)){
+      const delta=h.previous.clone().sub(tip);
+      if(delta.length()<.30){push.add(delta);planted++}
+    }
+    h.previous=tip.clone();
+    tip.y=Math.max(.085-rig.object3D.position.y,tip.y);
+    h.palm.object3D.position.copy(tip);
+    h.palm.object3D.quaternion.copy(pose.transform.orientation);
+    const span=tip.clone().sub(shoulder);
+    h.arm.object3D.position.copy(shoulder).lerp(tip,.5);
+    h.arm.object3D.scale.y=span.length()/2;
+    if(span.lengthSq()>.00001) h.arm.object3D.quaternion.setFromUnitVectors(up,span.normalize());
+  }
+  if(!canMove || dt<=0){velocity.set(0,0,0);return}
+  if(planted){
+    velocity.copy(push).multiplyScalar(1/(planted*dt)).clampLength(0,5);
+  } else {
+    velocity.y-=9.8*dt;
+    const drag=Math.exp(-(rig.object3D.position.y<=.001?9:1.2)*dt);
+    velocity.x*=drag;velocity.z*=drag;
+  }
+  player.x=clamp(player.x+velocity.x*dt); player.z=clamp(player.z+velocity.z*dt);
+  const y=Math.max(0,rig.object3D.position.y+velocity.y*dt);
+  if(!y && velocity.y<0) velocity.y=0;
+  pos(rig,player.x,y,player.z);
+}
+
+function display(t,h=''){document.querySelector('#status').textContent=t;document.querySelector('#hud').setAttribute('value',t);document.querySelector('#hint').setAttribute('value',h)}
+function start(m){hideBody();for(let a of actors)a.e.remove();actors=[];if(monster)monster.e.remove();asMonster=m;held=false;active=true;begin=performance.now();last=begin;player={x:m?0:0,z:m?0:8};pos(rig,player.x,0,player.z);cage.setAttribute('visible',true);monster={x:0,z:0,e:avatar(true)};monster.e.setAttribute('visible',!m);for(let i=0;i<(m?19:18);i++){let a={x:rand(-20,20),z:rand(-20,20),e:avatar(false),alive:true,phase:rand(0,6)};if(Math.hypot(a.x,a.z)<4)a.z+=8;actors.push(a);pos(a.e,a.x,0,a.z)}pos(charge,rand(-18,18),.65,rand(-18,18));charge.setAttribute('visible',!m);display('CAGE LOCKED · 10','Seven-minute round · offline practice')}
+scene.addEventListener('enter-vr',()=>{const session=scene.renderer.xr.getSession();session?.addEventListener('selectstart',interact)});
+function finish(s){active=false;display(s,'Exit VR to choose another round')}
+function interact(){if(!active||asMonster)return;let cp=charge.object3D.position;if(!held&&Math.hypot(player.x-cp.x,player.z-cp.z)<2.4){held=true;charge.setAttribute('visible',false)}else if(held&&Math.hypot(player.x-monster.x,player.z-monster.z)<2.4){finish('SURVIVORS WIN · Echo Charge activated')}}
+for(let id of ['left','right']){let e=document.querySelector('#'+id);if(id==='left')e.addEventListener('thumbstickmoved',e=>{axis=e.detail})}window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key==='e'||e.key===' ')interact()});window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);window.addEventListener('blur',()=>{keys={};axis={x:0,y:0}});
+AFRAME.registerComponent('round-loop',{tick(t,dt){if(!active){updateBody(Math.min(dt/1000,.05),false);return}let now=performance.now(),d=Math.min(dt/1000,.05),elapsed=(now-begin)/1000,locked=elapsed<10,remaining=Math.max(0,420-elapsed);cage.setAttribute('visible',locked);let f=new THREE.Vector3();cam.object3D.getWorldDirection(f);f.y=0;f.normalize();let sx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+(Math.abs(axis.x)>.18?axis.x:0),sy=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-(Math.abs(axis.y)>.18?axis.y:0);if(!(asMonster&&locked)){let v=new THREE.Vector3(f.x*sy-f.z*sx,0,f.z*sy+f.x*sx);if(v.length()>1)v.normalize();player.x=clamp(player.x+v.x*d*3);player.z=clamp(player.z+v.z*d*3);pos(rig,player.x,rig.object3D.position.y,player.z)}updateBody(d,!(asMonster&&locked));if(asMonster){monster.x=player.x;monster.z=player.z}else if(!locked){let dx=player.x-monster.x,dz=player.z-monster.z,l=Math.hypot(dx,dz)||1;monster.x=clamp(monster.x+dx/l*d*1.6);monster.z=clamp(monster.z+dz/l*d*1.6);pos(monster.e,monster.x,0,monster.z);monster.e.object3D.rotation.y=Math.atan2(-dx,-dz);if(l<.8){finish('MONSTER WINS · You were tagged');return}}
+for(let a of actors){if(!a.alive)continue;let dx=a.x-monster.x,dz=a.z-monster.z,l=Math.hypot(dx,dz)||1;let vx=l<7?dx/l:Math.sin(elapsed*.6+a.phase),vz=l<7?dz/l:Math.cos(elapsed*.6+a.phase);a.x=clamp(a.x+vx*d*1.25);a.z=clamp(a.z+vz*d*1.25);pos(a.e,a.x,0,a.z);if(!locked&&l<.85){a.alive=false;a.e.setAttribute('visible',false)}}let n=actors.filter(a=>a.alive).length+(asMonster?0:1);if(!n){finish('MONSTER WINS');return}if(remaining<=0){finish('SURVIVORS WIN · Time expired');return}charge.object3D.rotation.y+=d;let sec=Math.ceil(remaining);display((locked?'CAGE '+Math.ceil(10-elapsed)+'s | ':'')+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')+' | Survivors '+n,asMonster?'Tag the simulated survivors':held?'Echo Charge held · approach monster and press trigger':'Find the green Echo Charge · trigger nearby');}});scene.setAttribute('round-loop','');
+</script></body></html>
